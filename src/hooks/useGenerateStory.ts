@@ -4,14 +4,16 @@ import { generateStory } from '../services/storyService';
 
 type GenerateStoryInput = {
   userId: string;
+  /** Ausente = todas as memórias (comportamento padrão). */
+  memoryIds?: readonly string[];
 };
 
 export function useGenerateStory() {
   const queryClient = useQueryClient();
 
   return useMutation({
-    mutationFn: async ({ userId }: GenerateStoryInput) => {
-      return generateStory(userId);
+    mutationFn: async ({ userId, memoryIds }: GenerateStoryInput) => {
+      return generateStory(userId, memoryIds);
     },
     onSuccess: (_data, variables) => {
       void queryClient.invalidateQueries({

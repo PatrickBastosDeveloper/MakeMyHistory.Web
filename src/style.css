@@ -2028,3 +2028,384 @@ body {
     line-height: 1.85;
   }
 }
+/* ── Seletor de memórias da história ─────────────────────── */
+
+.story-section__header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+
+.story-section__heading {
+  display: grid;
+  gap: 6px;
+}
+
+.story-section__select {
+  flex-shrink: 0;
+}
+
+.selection-modal {
+  width: 100%;
+  max-width: 560px;
+  max-height: 88vh;
+  display: flex;
+  flex-direction: column;
+  background: #fffdf9;
+  border: 1px solid #e4d8c9;
+  border-radius: 24px;
+  box-shadow: 0 24px 80px rgba(88, 67, 45, 0.18);
+  animation: modal-slide-up 0.2s ease;
+  overflow: hidden;
+}
+
+.selection-modal__header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 20px 20px 0;
+}
+
+.selection-modal__heading {
+  display: grid;
+  gap: 4px;
+}
+
+.selection-modal__title {
+  margin: 0;
+  font-size: 1.15rem;
+  font-weight: 700;
+  color: #3e3a36;
+}
+
+.selection-modal__subtitle {
+  margin: 0;
+  font-size: 0.85rem;
+  color: #8b7d6f;
+}
+
+.selection-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 12px;
+  padding: 14px 20px 4px;
+}
+
+.selection-toolbar__count {
+  font-size: 0.85rem;
+  font-weight: 600;
+  color: #5d5247;
+}
+
+.selection-toolbar__actions {
+  display: flex;
+  gap: 4px;
+}
+
+.selection-toolbar__action {
+  font-size: 0.82rem;
+  padding: 6px 10px;
+}
+
+.selection-limit {
+  margin: 0 20px 4px;
+  padding: 8px 12px;
+  border-radius: 12px;
+  background: rgba(214, 178, 143, 0.22);
+  color: #7a5a35;
+  font-size: 0.8rem;
+}
+
+.year-range {
+  padding: 4px 20px 0;
+}
+
+.year-range__panel {
+  display: grid;
+  gap: 10px;
+  margin-top: 8px;
+  padding: 12px;
+  border: 1px solid #e4d8c9;
+  border-radius: 16px;
+  background: #fbf6ee;
+}
+
+.year-range__fields {
+  display: flex;
+  gap: 10px;
+}
+
+.year-range__field {
+  display: grid;
+  gap: 4px;
+  flex: 1;
+}
+
+.year-range__label {
+  font-size: 0.75rem;
+  font-weight: 600;
+  color: #8b7d6f;
+}
+
+.year-range__select {
+  width: 100%;
+  min-height: 44px;
+  padding: 8px 10px;
+  border: 1px solid #e4d8c9;
+  border-radius: 12px;
+  background: #fffdf9;
+  color: #3e3a36;
+  font-size: 0.95rem;
+}
+
+.selection-modal__body {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+  padding: 8px 20px 12px;
+  display: grid;
+  align-content: start;
+  gap: 16px;
+}
+
+.selection-group {
+  display: grid;
+  gap: 8px;
+  content-visibility: auto;
+}
+
+.selection-group__header {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 0;
+  background: #fffdf9;
+}
+
+.selection-group__heading {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+}
+
+.selection-group__title {
+  margin: 0;
+  font-size: 1rem;
+  font-weight: 700;
+  color: #3e3a36;
+}
+
+.selection-group__count {
+  font-size: 0.75rem;
+  color: #8b7d6f;
+}
+
+.selection-group__action {
+  font-size: 0.78rem;
+  padding: 6px 8px;
+}
+
+.selection-group__items {
+  display: grid;
+  gap: 6px;
+}
+
+.selection-item {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  min-height: 44px;
+  padding: 10px 12px;
+  border: 1px solid #ece1d4;
+  border-radius: 14px;
+  background: #fffdf9;
+  cursor: pointer;
+  transition: border-color 0.12s ease, background-color 0.12s ease;
+}
+
+.selection-item--selected {
+  border-color: rgba(63, 125, 78, 0.45);
+  background: rgba(63, 125, 78, 0.06);
+}
+
+.selection-item__checkbox {
+  flex-shrink: 0;
+  width: 20px;
+  height: 20px;
+  margin-top: 2px;
+  accent-color: #3f7d4e;
+}
+
+.selection-item__body {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+
+.selection-item__title {
+  font-size: 0.92rem;
+  font-weight: 600;
+  color: #3e3a36;
+  overflow-wrap: anywhere;
+}
+
+.selection-item__excerpt {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  font-size: 0.8rem;
+  line-height: 1.35;
+  color: #8b7d6f;
+}
+
+.selection-item__date {
+  font-size: 0.72rem;
+  color: #a4937f;
+}
+
+.selection-empty {
+  display: grid;
+  gap: 8px;
+  justify-items: center;
+  padding: 32px 8px;
+  text-align: center;
+}
+
+.selection-empty__title {
+  margin: 0;
+  font-weight: 600;
+  color: #3e3a36;
+}
+
+.selection-empty__desc {
+  margin: 0;
+  font-size: 0.85rem;
+  color: #8b7d6f;
+}
+
+.selection-modal__footer {
+  display: grid;
+  gap: 10px;
+  padding: 14px 20px calc(16px + env(safe-area-inset-bottom, 0px));
+  border-top: 1px solid #ece1d4;
+  background: #fffdf9;
+}
+
+.selection-hint {
+  margin: 0;
+  font-size: 0.8rem;
+  color: #8b7d6f;
+}
+
+.selection-modal__footer-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+@media (max-width: 640px) {
+  .selection-modal {
+    max-width: none;
+    max-height: 92vh;
+    border-bottom: none;
+    border-radius: 22px 22px 0 0;
+  }
+
+  .selection-modal__footer-actions {
+    display: grid;
+    grid-template-columns: 1fr;
+  }
+
+  .selection-hint {
+    text-align: center;
+  }
+
+  .year-range__fields {
+    flex-direction: column;
+  }
+}
+/* ── Seletor de memórias: alinhamento à paleta do rebrand ── */
+
+.story-section__title {
+  color: #1F2937;
+}
+
+.selection-modal {
+  background: #FFFFFF;
+  border-color: #ECE7DF;
+}
+
+.selection-modal__title,
+.selection-group__title,
+.selection-item__title,
+.selection-empty__title {
+  color: #1F2937;
+}
+
+.selection-modal__subtitle,
+.selection-group__count,
+.selection-item__excerpt,
+.selection-hint,
+.selection-empty__desc,
+.selection-toolbar__count {
+  color: #6B7280;
+}
+
+.selection-item__date {
+  color: #9CA3AF;
+}
+
+.selection-group__header,
+.selection-modal__footer {
+  background: #FFFFFF;
+}
+
+.selection-modal__footer {
+  border-top-color: #ECE7DF;
+}
+
+.selection-item {
+  background: #FFFFFF;
+  border-color: #ECE7DF;
+}
+
+.selection-item--selected {
+  border-color: rgba(30, 99, 199, 0.45);
+  background: rgba(30, 99, 199, 0.06);
+}
+
+.selection-item__checkbox {
+  accent-color: #1E63C7;
+}
+
+.selection-limit {
+  background: #F6EEDC;
+  color: #8A6D2F;
+}
+
+.year-range__panel {
+  background: #F8F6F1;
+  border-color: #ECE7DF;
+}
+
+.year-range__select {
+  background: #FFFFFF;
+  border-color: #D6D3D1;
+  color: #1F2937;
+}
+
+.year-range__label {
+  color: #6B7280;
+}

@@ -39,6 +39,10 @@ export type StoryGenerationState = {
   storyUpdatedAt: string | undefined;
   /** Whether the story is out of sync with current memories */
   isOutOfSync: boolean;
+  /** A última geração usou apenas as memórias que o usuário escolheu. */
+  isPartial: boolean;
+  /** Quantidade escolhida enquanto a geração roda; `null` quando usa todas. */
+  generatingSelectionCount: number | null;
 };
 
 export function useStoryGeneration(userId: string, allMemories: MemoryUI[]) {
@@ -123,16 +127,22 @@ export function useStoryGeneration(userId: string, allMemories: MemoryUI[]) {
     });
   }, [storyQuery.data?.story, showToast]);
 
-  const handleGenerateStory = useCallback(() => {
+  const handleGenerateStory = useCallback((
+    memoryIds?: readonly string[],
+    options?: { onSuccess?: () => void },
+  ) => {
     track('story_generate_clicked');
     generateStoryMutation.mutate(
-      { userId },
+      { userId, memoryIds },
       {
         onSuccess: () => {
           showToast({
-            message: 'História atualizada com sucesso.',
+            message: memoryIds && memoryIds.length > 0
+              ? 'História atualizada com as memórias que você escolheu.'
+              : 'História atualizada com sucesso.',
             variant: 'success',
           });
+          options?.onSuccess?.();
         },
         onError: (error: unknown) => {
           const msg =
@@ -157,6 +167,10 @@ export function useStoryGeneration(userId: string, allMemories: MemoryUI[]) {
       storyMemoryCount: storyQuery.data?.story?.memoryCount,
       storyUpdatedAt: storyQuery.data?.story?.updatedAt,
       isOutOfSync: storyQuery.data?.isOutOfSync ?? false,
+      isPartial: storyQuery.data?.isPartial ?? false,
+      generatingSelectionCount: generateStoryMutation.isPending
+        ? (generateStoryMutation.variables?.memoryIds?.length ?? null)
+        : null,
     } satisfies StoryGenerationState,
     storyText: storyQuery.data?.story
       ? storyQuery.data.story.title
