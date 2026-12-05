@@ -21,6 +21,7 @@ import { CreateMemoryForm } from '../memories/CreateMemoryForm';
 import { Timeline } from '../memories/Timeline';
 import { StorySection } from '../stories/StorySection';
 import { StoryReaderModal } from '../stories/StoryReaderModal';
+import { MemorySelectionModal } from '../stories/MemorySelectionModal';
 import { EditMemoryModal } from '../memories/EditMemoryModal';
 import { ProfileModal } from '../profile/ProfileModal';
 import { useStoryGeneration } from '../stories/useStoryGeneration';
@@ -65,6 +66,18 @@ export function HomePage() {
 
   const [isShareMenuOpen, setIsShareMenuOpen] = useState(false);
   const [isStoryReaderOpen, setIsStoryReaderOpen] = useState(false);
+  const [isSelectionOpen, setIsSelectionOpen] = useState(false);
+
+  // Fecha o seletor só no sucesso: se a geração falhar, a seleção continua de pé
+  // e o usuário não precisa marcar tudo de novo.
+  const handleGenerateWithSelection = useCallback(
+    (memoryIds: string[]) => {
+      handleGenerateStory(memoryIds, {
+        onSuccess: () => setIsSelectionOpen(false),
+      });
+    },
+    [handleGenerateStory],
+  );
 
   useEffect(() => {
     if (hasTrackedAppOpen.current) return;
@@ -320,10 +333,13 @@ export function HomePage() {
                 isGenerating={storyState.isGenerating}
                 isInsufficient={storyState.isInsufficient}
                 firstStorySeen={storyState.firstStorySeen}
+                isPartial={storyState.isPartial}
+                generatingSelectionCount={storyState.generatingSelectionCount}
                 onCopy={handleCopyStory}
                 onShare={() => setIsShareMenuOpen(true)}
                 onGenerate={handleGenerateStory}
                 onReadFullStory={() => setIsStoryReaderOpen(true)}
+                onOpenSelection={() => setIsSelectionOpen(true)}
               />
             </div>
 
@@ -384,6 +400,13 @@ export function HomePage() {
           setIsShareMenuOpen(true);
         }}
         onClose={() => setIsStoryReaderOpen(false)}
+      />
+      <MemorySelectionModal
+        isOpen={isSelectionOpen}
+        userId={userId}
+        isGenerating={storyState.isGenerating}
+        onClose={() => setIsSelectionOpen(false)}
+        onGenerate={handleGenerateWithSelection}
       />
       <ProfileModal
         isOpen={isProfileModalOpen}

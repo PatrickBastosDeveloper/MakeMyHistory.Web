@@ -54,6 +54,35 @@ export type MemoriesListResponse = {
   memories: MemoryUI[];
 };
 
+/** Item do seletor de memórias: o suficiente para reconhecer, sem o texto inteiro. */
+export type MemorySelectionItem = {
+  id: string;
+  title: string;
+  excerpt?: string;
+  eventDate?: string;
+  eventYear?: number;
+  dateType?: DateType;
+  age?: number;
+};
+
+export type MemorySelectionResponse = {
+  memories: MemorySelectionItem[];
+  totalCount: number;
+};
+
+/**
+ * Lista para o seletor de memórias da história.
+ *
+ * Separada de `getMemories` porque a timeline é limitada a 50 itens: oferecer
+ * "todas as memórias de 2010" vendo só as 50 mais recentes esconderia memórias
+ * sem avisar o usuário.
+ */
+export function getMemoriesForSelection(userId?: string) {
+  return httpClient<MemorySelectionResponse>('/api/memories/selection', {
+    userId,
+  });
+}
+
 export function getMemories(limit: number, userId?: string) {
   return httpClient<MemoriesListResponse>(`/api/memories?limit=${limit}`, {
     userId,

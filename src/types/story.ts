@@ -7,4 +7,6 @@ export type StoryResponse = {
   };
   totalMemories?: number;
   isOutOfSync?: boolean;
+  /** A última geração partiu de uma seleção de memórias escolhida pelo usuário. */
+  isPartial?: boolean;
 };

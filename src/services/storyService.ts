@@ -1,4 +1,5 @@
 import { httpClient } from './httpClient';
+import { buildStoryRequestBody } from '../lib/memorySelection/storyRequestBody';
 import type { StoryResponse } from '../types/story';
 
 type RawStoryResponse = {
@@ -10,6 +11,7 @@ type RawStoryResponse = {
   totalMemories?: number;
   hasStory: boolean;
   isOutOfSync?: boolean;
+  isPartial?: boolean;
 };
 
 export async function getMyStory(userId?: string): Promise<StoryResponse> {
@@ -29,6 +31,7 @@ export async function getMyStory(userId?: string): Promise<StoryResponse> {
       },
       totalMemories: raw.totalMemories,
       isOutOfSync: raw.isOutOfSync ?? false,
+      isPartial: raw.isPartial ?? false,
     };
   } catch (err: unknown) {
     const appErr = err as { code?: string; message?: string };
@@ -47,10 +50,15 @@ type RawGenerateResponse = {
   updatedAt: string;
 };
 
-export function generateStory(userId?: string): Promise<StoryResponse> {
+export function generateStory(userId?: string, memoryIds?: readonly string[]): Promise<StoryResponse> {
+  const body = buildStoryRequestBody(memoryIds);
+
   return httpClient<RawGenerateResponse>('/api/stories', {
     method: 'POST',
     userId,
+    // Sem seleção o campo fica de fora: o endpoint trata "sem corpo" como
+    // "todas as memórias", que é o comportamento padrão e o que o app instalado faz.
+    ...(body ? { body } : {}),
   }).then((raw) => ({
     story: {
       content: raw.story,

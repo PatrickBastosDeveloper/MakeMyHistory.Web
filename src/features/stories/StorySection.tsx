@@ -15,10 +15,16 @@ type StorySectionProps = {
   isGenerating: boolean;
   isInsufficient: boolean;
   firstStorySeen: boolean;
+  /** A última geração usou só as memórias escolhidas pelo usuário. */
+  isPartial: boolean;
+  /** Quantidade escolhida enquanto gera; `null` quando gera com todas. */
+  generatingSelectionCount: number | null;
   onCopy: () => void;
   onShare: () => void;
-  onGenerate: () => void;
+  /** Sem argumentos = todas as memórias. */
+  onGenerate: (memoryIds?: readonly string[]) => void;
   onReadFullStory: () => void;
+  onOpenSelection: () => void;
 };
 
 const PREVIEW_CHAR_LIMIT = 320;
@@ -37,6 +43,19 @@ function getStoryPreview(content: string | undefined): string {
   if (firstParagraph.length <= PREVIEW_CHAR_LIMIT) return firstParagraph;
 
   return `${firstParagraph.slice(0, PREVIEW_CHAR_LIMIT).trimEnd()}…`;
+}
+
+/**
+ * Texto da base da história. Uma história parcial precisa dizer que é parcial:
+ * "Baseada em 7 memórias" ao lado de 60 memórias registradas soaria incompleto
+ * sem explicar por quê.
+ */
+function describeStoryBase(count: number, isPartial: boolean): string {
+  const noun = count === 1 ? 'memória' : 'memórias';
+
+  return isPartial
+    ? `História parcial · ${count} ${noun} escolhida${count === 1 ? '' : 's'}`
+    : `Baseada em ${count} ${noun}`;
 }
 
 function formatRelativeTime(isoDate: string): string {
@@ -65,10 +84,13 @@ export function StorySection({
   isGenerating,
   isInsufficient,
   firstStorySeen,
+  isPartial,
+  generatingSelectionCount,
   onCopy,
   onShare,
   onGenerate,
   onReadFullStory,
+  onOpenSelection,
 }: StorySectionProps) {
   const hasLongStory = isStoryLong(storyContent);
   const storyPreview = getStoryPreview(storyContent);
@@ -79,20 +101,45 @@ export function StorySection({
   return (
     <section className="panel-card story-section">
       <div className="story-section__header">
-        <h2 className="story-section__title">✨ Sua História</h2>
-        <p className="story-section__subtitle">A narrativa da sua vida, escrita a partir das suas memórias.</p>
+        <div className="story-section__heading">
+          <h2 className="story-section__title">✨ Sua História</h2>
+          <p className="story-section__subtitle">A narrativa da sua vida, escrita a partir das suas memórias.</p>
+        </div>
+        {successMemories.length >= MIN_MEMORIES_FOR_STORY ? (
+          <Button
+            type="button"
+            variant="ghost"
+            className="story-section__select"
+            disabled={isGenerating}
+            onClick={onOpenSelection}
+          >
+            Escolher memórias
+          </Button>
+        ) : null}
       </div>
       <div className="story-two-cards">
         {/* Status card */}
         {isGenerating ? (
           <div className="story-status-card">
-            <div className="story-status-card__title">Sua primeira história está sendo gerada...</div>
-            <p className="story-status-card__counter">Baseada em {successMemories.length} memórias</p>
+            <div className="story-status-card__title">
+              {generatingSelectionCount
+                ? 'Escrevendo a história das suas memórias escolhidas...'
+                : 'Sua primeira história está sendo gerada...'}
+            </div>
+            <p className="story-status-card__counter">
+              Baseada em {generatingSelectionCount ?? successMemories.length} memórias
+            </p>
           </div>
         ) : !hasStory && !showPlaceholder ? (
           <div className="story-status-card">
-            <div className="story-status-card__title">Sua primeira história está sendo gerada...</div>
-            <p className="story-status-card__counter">Baseada em {successMemories.length} memórias</p>
+            <div className="story-status-card__title">
+              {generatingSelectionCount
+                ? 'Escrevendo a história das suas memórias escolhidas...'
+                : 'Sua primeira história está sendo gerada...'}
+            </div>
+            <p className="story-status-card__counter">
+              Baseada em {generatingSelectionCount ?? successMemories.length} memórias
+            </p>
           </div>
         ) : !hasStory && showPlaceholder ? (
           <div className="story-status-card">
@@ -126,7 +173,9 @@ export function StorySection({
               paddingTop: !firstStorySeen ? undefined : 0,
               borderTop: !firstStorySeen ? undefined : 'none',
             }}>
-              <span className="story-meta__item">Baseada em {storyMemoryCount ?? successMemories.length} memórias</span>
+              <span className="story-meta__item">
+                {describeStoryBase(storyMemoryCount ?? successMemories.length, isPartial)}
+              </span>
               {storyUpdatedAt ? (
                 <span className="story-meta__item">Atualizada {formatRelativeTime(storyUpdatedAt)}</span>
               ) : null}
@@ -177,11 +226,21 @@ export function StorySection({
               <Button type="button" variant="secondary" onClick={onShare}>
                 Compartilhar
               </Button>
+              {isPartial ? (
+                <Button
+                  type="button"
+                  variant="ghost"
+                  disabled={isGenerating}
+                  onClick={() => onGenerate()}
+                >
+                  Gerar com todas as memórias
+                </Button>
+              ) : null}
               {isOutOfSync && successMemories.length >= MIN_MEMORIES_FOR_STORY ? (
                 <Button
                   type="button"
                   disabled={isGenerating}
-                  onClick={onGenerate}
+                  onClick={() => onGenerate()}
                 >
                   {isGenerating ? 'Escrevendo sua história...' : 'Atualizar história'}
                 </Button>
