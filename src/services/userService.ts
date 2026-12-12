@@ -1,4 +1,5 @@
 import { httpClient } from './httpClient';
+import { buildSaveProfilePayload } from '../lib/profile';
 
 type ProfileResponse = {
   name?: string | null;
@@ -17,14 +18,9 @@ export async function getProfile(userId: string): Promise<ProfileResponse | null
   }
 }
 
-type SaveProfilePayload = {
-  userId: string;
-  name: string;
-  birthDate: string;
-};
-
 export function saveProfile(userId: string, data: { name: string; birthDate: string }) {
-  const payload: SaveProfilePayload = { userId, ...data };
+  // O `userId` vai só no header (ver buildSaveProfilePayload).
+  const payload = buildSaveProfilePayload(data);
   return httpClient<ProfileResponse>('/api/profile', {
     method: 'PUT',
     userId,
