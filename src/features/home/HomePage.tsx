@@ -225,7 +225,12 @@ export function HomePage() {
 
   const handleRecovered = useCallback(
     (newUserId: string) => {
+      // A conta recuperada pode não ter o código no dispositivo ainda: o
+      // backend não o reentrega por userId (F0). Limpamos o código antigo para
+      // não exibir um segredo de outra conta e recarregamos para refazer a
+      // retomada local com a identidade recuperada.
       window.localStorage.setItem('userId', newUserId);
+      window.localStorage.removeItem('recoveryCode');
       window.location.reload();
     },
     [],

@@ -1,5 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
-import { initUser, recoverUser } from '../../services/initService';
+import { initUser, recoverUser, resumeUser } from '../../services/initService';
 
 const USER_ID_STORAGE_KEY = 'userId';
 const RECOVERY_CODE_STORAGE_KEY = 'recoveryCode';
@@ -38,7 +38,24 @@ export function AuthProvider({ children }: AuthProviderProps) {
       const storedUserId = getStoredUserId();
 
       try {
-        const response = await initUser(storedUserId ?? undefined);
+        if (storedUserId) {
+          // Retomada local: a conta já existe no servidor e o dispositivo já
+          // tem os dados. Não cria conta e não pede o código de novo.
+          const resume = await resumeUser(storedUserId);
+
+          if (resume.exists) {
+            if (!cancelled) {
+              setUserId(resume.userId);
+              setRecoveryCode(window.localStorage.getItem(RECOVERY_CODE_STORAGE_KEY));
+              setIsReady(true);
+            }
+            return;
+          }
+        }
+
+        // Criação: sem conta local válida, o servidor emite uma conta nova e
+        // o código único desta criação.
+        const response = await initUser();
         window.localStorage.setItem(USER_ID_STORAGE_KEY, response.userId);
         window.localStorage.setItem(RECOVERY_CODE_STORAGE_KEY, response.recoveryCode);
 
@@ -47,20 +64,17 @@ export function AuthProvider({ children }: AuthProviderProps) {
           setRecoveryCode(response.recoveryCode);
           setIsReady(true);
 
-          // Show recovery banner on first visit (no stored userId = new user)
           const hasSeen = window.localStorage.getItem(HAS_SEEN_RECOVERY_KEY);
-          if (!storedUserId && !hasSeen) {
+          if (!hasSeen) {
             setShowRecoveryBanner(true);
           }
         }
       } catch {
-        // Fallback: se não conseguir contatar o backend, usa ID local
-        const fallbackId = storedUserId ?? crypto.randomUUID();
-        if (!storedUserId) {
-          window.localStorage.setItem(USER_ID_STORAGE_KEY, fallbackId);
-        }
+        // Sem fallback com UUID local: um GUID inventado não existe no servidor
+        // e transforma qualquer salvamento em erro 500. Em F0, erro de rede não
+        // vira identidade — o app mostra o estado de erro/recarregar.
         if (!cancelled) {
-          setUserId(fallbackId);
+          setUserId('');
           setRecoveryCode(null);
           setIsReady(true);
         }
@@ -88,7 +102,9 @@ export function AuthProvider({ children }: AuthProviderProps) {
   const recoverAccount = useCallback(async (code: string) => {
     const response = await recoverUser(code);
     window.localStorage.setItem(USER_ID_STORAGE_KEY, response.userId);
+    window.localStorage.removeItem(RECOVERY_CODE_STORAGE_KEY);
     setUserId(response.userId);
+    setRecoveryCode(null);
   }, []);
 
   const value = useMemo(
