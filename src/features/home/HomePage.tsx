@@ -17,6 +17,8 @@ import { useUserProfile, useSaveUserProfile } from '../../hooks/useUserProfile';
 import { useAuth } from '../auth/AuthProvider';
 import { OnboardingModal } from '../auth/OnboardingModal';
 import { RecoverModal } from '../auth/RecoverModal';
+import { RecoveryCodeIssuedModal } from '../auth/RecoveryCodeIssuedModal';
+import { LegacyRecoveryCodeNotice } from '../auth/LegacyRecoveryCodeNotice';
 import { CreateMemoryForm } from '../memories/CreateMemoryForm';
 import { Timeline } from '../memories/Timeline';
 import { StorySection } from '../stories/StorySection';
@@ -41,7 +43,20 @@ type BeforeInstallPromptEvent = Event & {
 
 export function HomePage() {
   const { showToast } = useToast();
-  const { userId, isReady } = useAuth();
+  const {
+    userId,
+    isReady,
+    recoveryCode,
+    legacyRecoveryCode,
+    recoveryCodeGeneratedAtUtc,
+    recoveryCodeExpiresAtUtc,
+    renewRecoveryCode,
+    recoverAccount,
+    confirmLegacyRecoveryCodeBackup,
+    clearRecoveryCode,
+    showRecoveryBanner,
+    dismissRecoveryBanner,
+  } = useAuth();
   const createMemoryMutation = useCreateMemory();
   const memoriesQuery = useMemoriesTimeline(userId);
   const updateMemoryMutation = useUpdateMemory();
@@ -68,8 +83,6 @@ export function HomePage() {
   const [isStoryReaderOpen, setIsStoryReaderOpen] = useState(false);
   const [isSelectionOpen, setIsSelectionOpen] = useState(false);
 
-  // Fecha o seletor só no sucesso: se a geração falhar, a seleção continua de pé
-  // e o usuário não precisa marcar tudo de novo.
   const handleGenerateWithSelection = useCallback(
     (memoryIds: string[]) => {
       handleGenerateStory(memoryIds, {
@@ -206,8 +219,24 @@ export function HomePage() {
     setDeletingMemory(null);
   }, []);
 
-  const { recoveryCode, showRecoveryBanner, dismissRecoveryBanner } = useAuth();
   const [isRecoverModalOpen, setIsRecoverModalOpen] = useState(false);
+  const [renewedCode, setRenewedCode] = useState<{
+    recoveryCode: string;
+    expiresAtUtc: string | null;
+  } | null>(null);
+
+  const handleRenewedCodeDisplayed = useCallback(() => {
+    if (!recoveryCode) return;
+    setRenewedCode({
+      recoveryCode,
+      expiresAtUtc: recoveryCodeExpiresAtUtc,
+    });
+  }, [recoveryCode, recoveryCodeExpiresAtUtc]);
+
+  const handleIssuedCodeClose = useCallback(() => {
+    setRenewedCode(null);
+    clearRecoveryCode();
+  }, [clearRecoveryCode]);
 
   const handleOpenProfile = useCallback(() => {
     setIsProfileModalOpen(true);
@@ -219,22 +248,12 @@ export function HomePage() {
 
   const handleOpenRecover = useCallback(() => {
     setIsProfileModalOpen(false);
-    // Small delay to let profile modal close before opening recover modal
     setTimeout(() => setIsRecoverModalOpen(true), 200);
   }, []);
 
-  const handleRecovered = useCallback(
-    (newUserId: string) => {
-      // A conta recuperada pode não ter o código no dispositivo ainda: o
-      // backend não o reentrega por userId (F0). Limpamos o código antigo para
-      // não exibir um segredo de outra conta e recarregamos para refazer a
-      // retomada local com a identidade recuperada.
-      window.localStorage.setItem('userId', newUserId);
-      window.localStorage.removeItem('recoveryCode');
-      window.location.reload();
-    },
-    [],
-  );
+  const handleRecovered = useCallback(() => {
+    window.location.reload();
+  }, []);
 
   const handleSaveProfile = useCallback(
     (data: { name: string; birthDate: string }) => {
@@ -294,9 +313,9 @@ export function HomePage() {
       <Container>
         <Card className="hero-card">
           <div className="brand-header">
-          <div className="brand-header__main">
-            <img src="/logo.png" alt="MakeMyHistory" className="brand-logo" />
-          </div>
+            <div className="brand-header__main">
+              <img src="/logo.png" alt="MakeMyHistory" className="brand-logo" />
+            </div>
             <div className="brand-header__actions">
               <Badge variant="default">MVP</Badge>
               <Button
@@ -381,10 +400,18 @@ export function HomePage() {
         />
       ) : null}
 
+      {legacyRecoveryCode ? (
+        <LegacyRecoveryCodeNotice
+          recoveryCode={legacyRecoveryCode}
+          onConfirm={confirmLegacyRecoveryCodeBackup}
+        />
+      ) : null}
+
       <RecoverModal
         isOpen={isRecoverModalOpen}
         onClose={() => setIsRecoverModalOpen(false)}
         onRecovered={handleRecovered}
+        onRecover={recoverAccount}
       />
 
       <ShareMenu
@@ -420,8 +447,23 @@ export function HomePage() {
         onClose={handleCloseProfile}
         onSave={handleSaveProfile}
         recoveryCode={recoveryCode}
+        recoveryCodeGeneratedAtUtc={recoveryCodeGeneratedAtUtc}
+        recoveryCodeExpiresAtUtc={recoveryCodeExpiresAtUtc}
         onRecoverAccount={handleOpenRecover}
+        onRenewRecoveryCode={renewRecoveryCode}
+        onRenewedCodeDisplayed={handleRenewedCodeDisplayed}
+        issuedCode={renewedCode}
+        onIssuedCodeClose={handleIssuedCodeClose}
       />
+      {renewedCode ? (
+        <RecoveryCodeIssuedModal
+          recoveryCode={renewedCode.recoveryCode}
+          expiresAtUtc={renewedCode.expiresAtUtc}
+          title="Novo código gerado"
+          description="O código anterior foi substituído. Guarde o novo código antes de continuar; ele não será exibido novamente."
+          onClose={handleIssuedCodeClose}
+        />
+      ) : null}
       <ConfirmDialog
         isOpen={isDeleteConfirmOpen}
         title="Excluir memória"
