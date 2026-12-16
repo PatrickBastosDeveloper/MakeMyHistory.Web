@@ -1,5 +1,15 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Button } from '../../components/Button';
+import { CLIENT_UPGRADE_REQUIRED_MESSAGE } from '../../lib/clientVersion';
+import { isClientUpgradeRequired } from '../../lib/clientCompatibility';
+import { reloadForUpdate } from '../../lib/reloadForUpdate';
+
+type RenewResponse = {
+  userId: string;
+  recoveryCode: string;
+  recoveryCodeGeneratedAtUtc?: string | null;
+  recoveryCodeExpiresAtUtc?: string | null;
+};
 
 type ProfileModalProps = {
   isOpen: boolean;
@@ -7,29 +17,56 @@ type ProfileModalProps = {
   onSave: (data: { name: string; birthDate: string }) => void;
   profile: { name?: string | null; birthDate?: string | null } | null | undefined;
   isSaving: boolean;
+  /** Código emitido nesta sessão (memória); null após confirmar guarda. */
   recoveryCode: string | null;
+  recoveryCodeGeneratedAtUtc: string | null;
+  recoveryCodeExpiresAtUtc: string | null;
   onRecoverAccount: () => void;
+  onRenewRecoveryCode: (currentRecoveryCode: string) => Promise<RenewResponse>;
+  onRenewedCodeDisplayed: () => void;
+  issuedCode: {
+    recoveryCode: string;
+    expiresAtUtc: string | null;
+  } | null;
+  onIssuedCodeClose: () => void;
 };
 
 type ValidationErrors = {
   name?: string;
   birthDate?: string;
+  renewal?: string;
 };
 
-export function ProfileModal({ isOpen, onClose, onSave, profile, isSaving, recoveryCode, onRecoverAccount }: ProfileModalProps) {
+export function ProfileModal({
+  isOpen,
+  onClose,
+  onSave,
+  profile,
+  isSaving,
+  recoveryCode,
+  recoveryCodeGeneratedAtUtc,
+  recoveryCodeExpiresAtUtc,
+  onRecoverAccount,
+  onRenewRecoveryCode,
+  onRenewedCodeDisplayed,
+  issuedCode,
+  onIssuedCodeClose,
+}: ProfileModalProps) {
   const [name, setName] = useState('');
   const [birthDate, setBirthDate] = useState('');
   const [errors, setErrors] = useState<ValidationErrors>({});
-  const [showCode, setShowCode] = useState(false);
-  const [copied, setCopied] = useState(false);
+  const [isRenewing, setIsRenewing] = useState(false);
+  const [renewalCodeInput, setRenewalCodeInput] = useState('');
+  const [renewalUpgradeRequired, setRenewalUpgradeRequired] = useState(false);
 
   useEffect(() => {
     if (isOpen) {
       setName(profile?.name ?? '');
       setBirthDate(profile?.birthDate ?? '');
       setErrors({});
-      setShowCode(false);
-      setCopied(false);
+      setIsRenewing(false);
+      setRenewalCodeInput('');
+      setRenewalUpgradeRequired(false);
     }
   }, [isOpen, profile]);
 
@@ -60,13 +97,41 @@ export function ProfileModal({ isOpen, onClose, onSave, profile, isSaving, recov
     onSave({ name: name.trim(), birthDate: apiDate });
   }, [name, birthDate, validate, onSave]);
 
-  const handleCopyCode = () => {
-    if (!recoveryCode) return;
-    navigator.clipboard.writeText(recoveryCode).then(() => {
-      setCopied(true);
-      setTimeout(() => setCopied(false), 2000);
-    }).catch(() => {});
-  };
+  const handleRenew = useCallback(async () => {
+    const currentCode = recoveryCode ?? renewalCodeInput.trim();
+    if (!currentCode) {
+      setErrors((prev) => ({ ...prev, renewal: 'Informe o código atual para renovar.' }));
+      return;
+    }
+
+    setIsRenewing(true);
+    setErrors((prev) => ({ ...prev, renewal: undefined }));
+
+    try {
+      await onRenewRecoveryCode(currentCode);
+      setRenewalCodeInput('');
+      onRenewedCodeDisplayed();
+    } catch (error: unknown) {
+      const message =
+        error && typeof error === 'object' && 'message' in error
+          ? (error as { message: string }).message
+          : 'Não foi possível renovar o código.';
+
+      if (isClientUpgradeRequired(error)) {
+        // Não repetir a operação automaticamente: uma renovação mal-sucedida
+        // precisa de uma nova ação explícita do usuário depois de atualizar.
+        setRenewalUpgradeRequired(true);
+        setErrors((prev) => ({
+          ...prev,
+          renewal: message || CLIENT_UPGRADE_REQUIRED_MESSAGE,
+        }));
+      } else {
+        setErrors((prev) => ({ ...prev, renewal: message }));
+      }
+    } finally {
+      setIsRenewing(false);
+    }
+  }, [onRenewRecoveryCode, onRenewedCodeDisplayed, recoveryCode, renewalCodeInput]);
 
   if (!isOpen) return null;
 
@@ -74,13 +139,18 @@ export function ProfileModal({ isOpen, onClose, onSave, profile, isSaving, recov
 
   return (
     <div className="modal-overlay" onClick={onClose}>
-      <div className="modal" onClick={(e) => e.stopPropagation()} role="dialog" aria-modal="true" aria-label="Seu Perfil">
+      <div
+        className="modal"
+        onClick={(e) => e.stopPropagation()}
+        role="dialog"
+        aria-modal="true"
+        aria-label="Seu Perfil"
+      >
         <div className="modal__header">
           <h2 className="modal__title">Seu Perfil</h2>
           <button type="button" className="modal__close" onClick={onClose} aria-label="Fechar">✕</button>
         </div>
         <div className="modal__body">
-          {/* ── Perfil ── */}
           <div className="input-field">
             <label className="input-field__label" htmlFor="profile-name">Nome</label>
             <input
@@ -88,7 +158,10 @@ export function ProfileModal({ isOpen, onClose, onSave, profile, isSaving, recov
               className={`input${errors.name ? ' input--invalid' : ''}`}
               type="text"
               value={name}
-              onChange={(e) => { setName(e.target.value); setErrors((prev) => ({ ...prev, name: undefined })); }}
+              onChange={(e) => {
+                setName(e.target.value);
+                setErrors((prev) => ({ ...prev, name: undefined }));
+              }}
               placeholder="Seu nome"
               maxLength={120}
             />
@@ -101,7 +174,10 @@ export function ProfileModal({ isOpen, onClose, onSave, profile, isSaving, recov
               className={`input${errors.birthDate ? ' input--invalid' : ''}`}
               type="date"
               value={birthDate}
-              onChange={(e) => { setBirthDate(e.target.value); setErrors((prev) => ({ ...prev, birthDate: undefined })); }}
+              onChange={(e) => {
+                setBirthDate(e.target.value);
+                setErrors((prev) => ({ ...prev, birthDate: undefined }));
+              }}
               min="1900-01-01"
               max={new Date().toISOString().split('T')[0]}
             />
@@ -110,56 +186,144 @@ export function ProfileModal({ isOpen, onClose, onSave, profile, isSaving, recov
 
           <hr className="profile-divider" />
 
-          {/* ── Segurança ── */}
           <div className="security-section">
             <h3 className="security-section__title">🔑 Código de recuperação</h3>
 
             {recoveryCode ? (
               <>
-                {showCode ? (
-                  <div className="recovery-code-display" style={{ marginBottom: '0.75rem' }}>
-                    <code className="recovery-code-display__code">{recoveryCode}</code>
-                  </div>
-                ) : null}
-
-                <div className="security-section__actions">
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    onClick={() => setShowCode((prev) => !prev)}
-                  >
-                    {showCode ? 'Ocultar código' : 'Mostrar código'}
-                  </Button>
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    onClick={handleCopyCode}
-                    disabled={!showCode}
-                  >
-                    {copied ? 'Copiado ✓' : 'Copiar código'}
-                  </Button>
+                <p className="security-section__meta">
+                  Este código foi emitido agora e está disponível apenas até você confirmar a guarda.
+                </p>
+                <div className="recovery-code-display" style={{ marginBottom: '0.75rem' }}>
+                  <code className="recovery-code-display__code">{recoveryCode}</code>
                 </div>
               </>
+            ) : null}
+
+            {recoveryCodeGeneratedAtUtc ? (
+              <p className="security-section__meta">
+                Gerado em {formatDate(recoveryCodeGeneratedAtUtc)}.
+              </p>
+            ) : null}
+
+            {recoveryCodeExpiresAtUtc ? (
+              <p className="security-section__meta">
+                Válido até {formatDate(recoveryCodeExpiresAtUtc)}.
+              </p>
             ) : (
-              <p className="security-section__no-code">
-                Código indisponível no momento.
+              <p className="security-section__meta">
+                Código legado sem prazo de expiração.
               </p>
             )}
 
-            <Button
-              type="button"
-              variant="ghost"
-              onClick={onRecoverAccount}
-            >
-              ↺ Recuperar conta
-            </Button>
+            {!recoveryCode ? (
+              <label className="input-field" style={{ marginTop: '0.75rem' }}>
+                <span className="input-field__label">Código atual para renovar</span>
+                <input
+                  className="input"
+                  type="text"
+                  value={renewalCodeInput}
+                  onChange={(e) => {
+                    setRenewalCodeInput(e.target.value.toUpperCase());
+                    setErrors((prev) => ({ ...prev, renewal: undefined }));
+                  }}
+                  placeholder="MH-XXXX-XXXX-XXXX-XXXX"
+                  autoComplete="off"
+                />
+              </label>
+            ) : null}
+
+            <div className="security-section__actions">
+              <Button
+                type="button"
+                variant="ghost"
+                onClick={handleRenew}
+                disabled={isRenewing || (!recoveryCode && !renewalCodeInput.trim())}
+              >
+                {isRenewing ? 'Renovando...' : 'Renovar código'}
+              </Button>
+            </div>
+
+            {renewalUpgradeRequired ? (
+              <>
+                <p className="input-error">{errors.renewal}</p>
+                <p className="security-section__meta">
+                  Seu código continua protegido e não foi alterado. Atualize o
+                  aplicativo para concluir a renovação com segurança.
+                </p>
+                <Button
+                  type="button"
+                  onClick={() => { void reloadForUpdate(); }}
+                >
+                  Atualizar aplicativo
+                </Button>
+              </>
+            ) : (
+              <>
+                {errors.renewal ? <p className="input-error">{errors.renewal}</p> : null}
+
+                <Button
+                  type="button"
+                  variant="ghost"
+                  onClick={onRecoverAccount}
+                >
+                  ↺ Recuperar conta
+                </Button>
+              </>
+            )}
           </div>
         </div>
         <div className="modal__footer">
           <Button type="button" variant="ghost" onClick={onClose} disabled={isSaving}>Cancelar</Button>
-          <Button type="button" disabled={!canSave} onClick={handleSave}>{isSaving ? 'Salvando...' : 'Salvar'}</Button>
+          <Button type="button" disabled={!canSave} onClick={handleSave}>
+            {isSaving ? 'Salvando...' : 'Salvar'}
+          </Button>
         </div>
       </div>
+
+      {issuedCode ? (
+        <div className="modal-overlay" style={{ zIndex: 110 }}>
+          <div
+            className="modal modal--sm"
+            role="dialog"
+            aria-modal="true"
+            aria-label="Novo código de recuperação"
+          >
+            <div className="modal__header">
+              <h2 className="modal__title">Novo código gerado</h2>
+            </div>
+            <div className="modal__body">
+              <p className="modal__description">
+                O código anterior foi substituído. Guarde o novo código antes de continuar.
+                Ele não será exibido novamente.
+              </p>
+              <div className="recovery-code-display" style={{ marginTop: '1rem' }}>
+                <code className="recovery-code-display__code">{issuedCode.recoveryCode}</code>
+              </div>
+              {issuedCode.expiresAtUtc ? (
+                <p className="modal__message" style={{ marginTop: '0.75rem' }}>
+                  Válido até {formatDate(issuedCode.expiresAtUtc)}.
+                </p>
+              ) : null}
+            </div>
+            <div className="modal__footer">
+              <Button type="button" onClick={onIssuedCodeClose}>
+                Guardei, continuar
+              </Button>
+            </div>
+          </div>
+        </div>
+      ) : null}
     </div>
   );
+}
+
+function formatDate(isoDate: string) {
+  const date = new Date(isoDate);
+  if (Number.isNaN(date.getTime())) return '';
+  return date.toLocaleDateString('pt-BR', {
+    day: '2-digit',
+    month: '2-digit',
+    year: 'numeric',
+  });
 }

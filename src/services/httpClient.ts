@@ -1,4 +1,6 @@
 import type { AppError } from '../types/app';
+import { CLIENT_CONTRACT_VERSION, CLIENT_VERSION_HEADER } from '../lib/clientVersion';
+import { createClientUpgradeRequiredError } from '../lib/clientCompatibility';
 
 // `import.meta.env` só existe sob o Vite; o encadeamento opcional mantém o módulo
 // importável em outros ambientes (ex.: testes automatizados rodando no Node).
@@ -24,6 +26,13 @@ export async function httpClient<T>(path: string, options: RequestOptions = {}):
     headers.set('X-User-Id', options.userId);
   }
 
+  // F2: toda operação declara a versão do contrato do cliente. O backend
+  // bloqueia recuperação/renovação antes de consumir o código quando o
+  // cliente não consegue tratar o substituto.
+  if (!headers.has(CLIENT_VERSION_HEADER)) {
+    headers.set(CLIENT_VERSION_HEADER, CLIENT_CONTRACT_VERSION);
+  }
+
   if (import.meta.env?.DEV && (path.startsWith('/api/memories') || path.startsWith('/api/stories/me'))) {
     // eslint-disable-next-line no-console
     console.debug(`[api] path=${path} baseUrl=${baseUrl} userId=${options.userId ?? ''}`);
@@ -38,8 +47,14 @@ export async function httpClient<T>(path: string, options: RequestOptions = {}):
   });
 
   if (!response.ok) {
+    const message = await readErrorMessage(response);
+
+    if (response.status === 426) {
+      throw createClientUpgradeRequiredError(message);
+    }
+
     const error: AppError = {
-      message: await readErrorMessage(response),
+      message,
       code: String(response.status),
     };
 

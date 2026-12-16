@@ -3,15 +3,29 @@ import { httpClient } from './httpClient';
 type InitResponse = {
   userId: string;
   recoveryCode: string;
+  recoveryCodeGeneratedAtUtc?: string | null;
+  recoveryCodeExpiresAtUtc?: string | null;
 };
 
 type ResumeResponse = {
   userId: string;
   exists: boolean;
+  recoveryCodeGeneratedAtUtc?: string | null;
+  recoveryCodeExpiresAtUtc?: string | null;
 };
 
-type RecoverResponse = {
+export type RecoverResponse = {
   userId: string;
+  recoveryCode: string;
+  recoveryCodeGeneratedAtUtc?: string | null;
+  recoveryCodeExpiresAtUtc?: string | null;
+};
+
+export type RenewalResponse = {
+  userId: string;
+  recoveryCode: string;
+  recoveryCodeGeneratedAtUtc: string;
+  recoveryCodeExpiresAtUtc: string;
 };
 
 /**
@@ -39,10 +53,28 @@ export async function resumeUser(userId: string): Promise<ResumeResponse> {
 
 /**
  * Recuperação em outro dispositivo/navegador usando o código de recuperação.
+ *
+ * F2: a resposta traz um código novo porque o código usado foi consumido.
  */
 export async function recoverUser(recoveryCode: string): Promise<RecoverResponse> {
   return httpClient<RecoverResponse>('/api/users/recover', {
     method: 'POST',
     body: JSON.stringify({ recoveryCode }),
+  });
+}
+
+/**
+ * Renovação voluntária do código pelo Perfil.
+ *
+ * Exige o userId e o código atual. Nunca renova apenas com o userId.
+ */
+export async function renewRecoveryCode(
+  userId: string,
+  currentRecoveryCode: string,
+): Promise<RenewalResponse> {
+  return httpClient<RenewalResponse>('/api/users/recovery-code/renew', {
+    method: 'POST',
+    userId,
+    body: JSON.stringify({ userId, currentRecoveryCode }),
   });
 }
