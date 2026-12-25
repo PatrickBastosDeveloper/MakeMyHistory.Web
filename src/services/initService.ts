@@ -29,6 +29,31 @@ export type RenewalResponse = {
 };
 
 /**
+ * F2.2 — fase A: entrega o código substituto, mas não o torna ativo.
+ * A credencial atual continua válida até a ativação explícita.
+ */
+export type PreparedRecoveryCode = {
+  userId: string;
+  operationId: string;
+  activationCapability: string;
+  recoveryCode: string;
+  recoveryCodeGeneratedAtUtc: string;
+  recoveryCodeExpiresAtUtc: string;
+  operationExpiresAtUtc: string;
+};
+
+/**
+ * F2.2 — fase B: ativa a operação preparada. A resposta nunca contém código.
+ */
+export type ActivateRecoveryCodeResponse = {
+  userId: string;
+  operationId: string;
+  alreadyActivated: boolean;
+  recoveryCodeGeneratedAtUtc: string;
+  recoveryCodeExpiresAtUtc: string;
+};
+
+/**
  * Cria uma conta anônima nova.
  *
  * F0: não envia o userId do dispositivo. A criação é responsabilidade exclusiva
@@ -52,9 +77,8 @@ export async function resumeUser(userId: string): Promise<ResumeResponse> {
 }
 
 /**
- * Recuperação em outro dispositivo/navegador usando o código de recuperação.
- *
- * F2: a resposta traz um código novo porque o código usado foi consumido.
+ * Recuperação legada (F1) — mantida durante o rollout. O novo fluxo F2.2 usa
+ * prepareRecovery + activatePreparedRecoveryCode para evitar perda da resposta.
  */
 export async function recoverUser(recoveryCode: string): Promise<RecoverResponse> {
   return httpClient<RecoverResponse>('/api/users/recover', {
@@ -64,9 +88,7 @@ export async function recoverUser(recoveryCode: string): Promise<RecoverResponse
 }
 
 /**
- * Renovação voluntária do código pelo Perfil.
- *
- * Exige o userId e o código atual. Nunca renova apenas com o userId.
+ * Renovação legada (F1) — mantida durante o rollout.
  */
 export async function renewRecoveryCode(
   userId: string,
@@ -76,5 +98,48 @@ export async function renewRecoveryCode(
     method: 'POST',
     userId,
     body: JSON.stringify({ userId, currentRecoveryCode }),
+  });
+}
+
+/**
+ * F2.2 — fase A da recuperação em outro dispositivo.
+ * Não consome o código atual; devolve o substituto para exibição/guarda.
+ */
+export async function prepareRecovery(
+  recoveryCode: string,
+): Promise<PreparedRecoveryCode> {
+  return httpClient<PreparedRecoveryCode>('/api/users/recover/prepare', {
+    method: 'POST',
+    body: JSON.stringify({ recoveryCode }),
+  });
+}
+
+/**
+ * F2.2 — fase A da renovação pelo Perfil. Exige userId + código atual.
+ */
+export async function prepareRenewal(
+  userId: string,
+  currentRecoveryCode: string,
+): Promise<PreparedRecoveryCode> {
+  return httpClient<PreparedRecoveryCode>('/api/users/recovery-code/renew/prepare', {
+    method: 'POST',
+    userId,
+    body: JSON.stringify({ userId, currentRecoveryCode }),
+  });
+}
+
+/**
+ * F2.2 — fase B: confirma a guarda e ativa o código já exibido.
+ * Idempotente: repetir a mesma ativação não rotaciona novamente.
+ */
+export async function activateRecoveryCode(
+  userId: string,
+  operationId: string,
+  activationCapability: string,
+): Promise<ActivateRecoveryCodeResponse> {
+  return httpClient<ActivateRecoveryCodeResponse>('/api/users/recovery-code/activate', {
+    method: 'POST',
+    userId,
+    body: JSON.stringify({ userId, operationId, activationCapability }),
   });
 }

@@ -17,7 +17,6 @@ import { useUserProfile, useSaveUserProfile } from '../../hooks/useUserProfile';
 import { useAuth } from '../auth/AuthProvider';
 import { OnboardingModal } from '../auth/OnboardingModal';
 import { RecoverModal } from '../auth/RecoverModal';
-import { RecoveryCodeIssuedModal } from '../auth/RecoveryCodeIssuedModal';
 import { LegacyRecoveryCodeNotice } from '../auth/LegacyRecoveryCodeNotice';
 import { CreateMemoryForm } from '../memories/CreateMemoryForm';
 import { Timeline } from '../memories/Timeline';
@@ -50,10 +49,10 @@ export function HomePage() {
     legacyRecoveryCode,
     recoveryCodeGeneratedAtUtc,
     recoveryCodeExpiresAtUtc,
-    renewRecoveryCode,
-    recoverAccount,
+    prepareRenewRecoveryCode,
+    prepareRecoverAccount,
+    activatePreparedRecoveryCode,
     confirmLegacyRecoveryCodeBackup,
-    clearRecoveryCode,
     showRecoveryBanner,
     dismissRecoveryBanner,
   } = useAuth();
@@ -220,23 +219,6 @@ export function HomePage() {
   }, []);
 
   const [isRecoverModalOpen, setIsRecoverModalOpen] = useState(false);
-  const [renewedCode, setRenewedCode] = useState<{
-    recoveryCode: string;
-    expiresAtUtc: string | null;
-  } | null>(null);
-
-  const handleRenewedCodeDisplayed = useCallback(() => {
-    if (!recoveryCode) return;
-    setRenewedCode({
-      recoveryCode,
-      expiresAtUtc: recoveryCodeExpiresAtUtc,
-    });
-  }, [recoveryCode, recoveryCodeExpiresAtUtc]);
-
-  const handleIssuedCodeClose = useCallback(() => {
-    setRenewedCode(null);
-    clearRecoveryCode();
-  }, [clearRecoveryCode]);
 
   const handleOpenProfile = useCallback(() => {
     setIsProfileModalOpen(true);
@@ -411,7 +393,10 @@ export function HomePage() {
         isOpen={isRecoverModalOpen}
         onClose={() => setIsRecoverModalOpen(false)}
         onRecovered={handleRecovered}
-        onRecover={recoverAccount}
+        onPrepare={prepareRecoverAccount}
+        onActivate={async (prepared) => {
+          await activatePreparedRecoveryCode(prepared);
+        }}
       />
 
       <ShareMenu
@@ -450,20 +435,11 @@ export function HomePage() {
         recoveryCodeGeneratedAtUtc={recoveryCodeGeneratedAtUtc}
         recoveryCodeExpiresAtUtc={recoveryCodeExpiresAtUtc}
         onRecoverAccount={handleOpenRecover}
-        onRenewRecoveryCode={renewRecoveryCode}
-        onRenewedCodeDisplayed={handleRenewedCodeDisplayed}
-        issuedCode={renewedCode}
-        onIssuedCodeClose={handleIssuedCodeClose}
+        onPrepareRenewal={prepareRenewRecoveryCode}
+        onActivatePrepared={async (prepared) => {
+          await activatePreparedRecoveryCode(prepared);
+        }}
       />
-      {renewedCode ? (
-        <RecoveryCodeIssuedModal
-          recoveryCode={renewedCode.recoveryCode}
-          expiresAtUtc={renewedCode.expiresAtUtc}
-          title="Novo código gerado"
-          description="O código anterior foi substituído. Guarde o novo código antes de continuar; ele não será exibido novamente."
-          onClose={handleIssuedCodeClose}
-        />
-      ) : null}
       <ConfirmDialog
         isOpen={isDeleteConfirmOpen}
         title="Excluir memória"

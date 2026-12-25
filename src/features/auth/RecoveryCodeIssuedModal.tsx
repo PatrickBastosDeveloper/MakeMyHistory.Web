@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { Button } from '../../components/Button';
+import { COPY_FAILED_MESSAGE, copyTextToClipboard } from '../../lib/clipboard';
 
 type RecoveryCodeIssuedModalProps = {
   recoveryCode: string;
@@ -21,11 +22,12 @@ export function RecoveryCodeIssuedModal({
   onClose,
 }: RecoveryCodeIssuedModalProps) {
   const [copied, setCopied] = useState(false);
+  const [copyFailed, setCopyFailed] = useState(false);
 
-  const handleCopy = () => {
-    navigator.clipboard.writeText(recoveryCode).then(() => {
-      setCopied(true);
-    }).catch(() => {});
+  const handleCopy = async () => {
+    const succeeded = await copyTextToClipboard(recoveryCode);
+    setCopied(succeeded);
+    setCopyFailed(!succeeded);
   };
 
   return (
@@ -56,10 +58,16 @@ export function RecoveryCodeIssuedModal({
           <p className="modal__message" style={{ marginTop: '0.75rem', fontSize: '0.875rem', opacity: 0.7 }}>
             Ele não será exibido novamente. Guarde-o em um lugar seguro antes de continuar.
           </p>
+
+          {copyFailed ? (
+            <p className="input-error" role="status" style={{ marginTop: '0.75rem' }}>
+              {COPY_FAILED_MESSAGE}
+            </p>
+          ) : null}
         </div>
 
         <div className="modal__footer">
-          <Button type="button" variant="ghost" onClick={handleCopy}>
+          <Button type="button" variant="ghost" onClick={() => { void handleCopy(); }}>
             {copied ? 'Copiado ✓' : 'Copiar código'}
           </Button>
           <Button type="button" onClick={onClose}>
