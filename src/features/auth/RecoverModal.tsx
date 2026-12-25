@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { Button } from '../../components/Button';
-import type { RecoverResponse } from '../../services/initService';
+import { RecoveryCodePreparedModal } from './RecoveryCodePreparedModal';
+import type { PreparedRecoverySession } from './AuthProvider';
 import { CLIENT_UPGRADE_REQUIRED_MESSAGE } from '../../lib/clientVersion';
 import { isClientUpgradeRequired } from '../../lib/clientCompatibility';
 import { reloadForUpdate } from '../../lib/reloadForUpdate';
@@ -9,15 +10,22 @@ type RecoverModalProps = {
   isOpen: boolean;
   onClose: () => void;
   onRecovered: () => void;
-  onRecover: (code: string) => Promise<RecoverResponse>;
+  onPrepare: (code: string) => Promise<PreparedRecoverySession>;
+  onActivate: (prepared: PreparedRecoverySession) => Promise<void>;
 };
 
-export function RecoverModal({ isOpen, onClose, onRecovered, onRecover }: RecoverModalProps) {
+export function RecoverModal({
+  isOpen,
+  onClose,
+  onRecovered,
+  onPrepare,
+  onActivate,
+}: RecoverModalProps) {
   const [code, setCode] = useState('');
   const [error, setError] = useState('');
   const [isLoading, setIsLoading] = useState(false);
-  const [recoveredCode, setRecoveredCode] = useState<RecoverResponse | null>(null);
-  const [copied, setCopied] = useState(false);
+  const [prepared, setPrepared] = useState<PreparedRecoverySession | null>(null);
+  const [isActivating, setIsActivating] = useState(false);
   const [upgradeRequired, setUpgradeRequired] = useState(false);
 
   if (!isOpen) return null;
@@ -26,8 +34,8 @@ export function RecoverModal({ isOpen, onClose, onRecovered, onRecover }: Recove
     setCode('');
     setError('');
     setIsLoading(false);
-    setRecoveredCode(null);
-    setCopied(false);
+    setPrepared(null);
+    setIsActivating(false);
     setUpgradeRequired(false);
   };
 
@@ -36,7 +44,7 @@ export function RecoverModal({ isOpen, onClose, onRecovered, onRecover }: Recove
     onClose();
   };
 
-  const handleSubmit = async () => {
+  const handlePrepare = async () => {
     const trimmed = code.trim();
     if (!trimmed) {
       setError('Digite seu código de recuperação.');
@@ -47,8 +55,10 @@ export function RecoverModal({ isOpen, onClose, onRecovered, onRecover }: Recove
     setError('');
 
     try {
-      const response = await onRecover(trimmed);
-      setRecoveredCode(response);
+      // F2.2: fase A. O código atual continua válido; o substituto é exibido
+      // antes de qualquer alteração irreversível.
+      const preparedSession = await onPrepare(trimmed);
+      setPrepared(preparedSession);
     } catch (err: unknown) {
       if (isClientUpgradeRequired(err)) {
         setUpgradeRequired(true);
@@ -69,22 +79,47 @@ export function RecoverModal({ isOpen, onClose, onRecovered, onRecover }: Recove
     }
   };
 
-  const handleCopyNewCode = () => {
-    if (!recoveredCode) return;
-    navigator.clipboard.writeText(recoveredCode.recoveryCode).then(() => {
-      setCopied(true);
-    }).catch(() => {});
-  };
+  const handleActivate = async () => {
+    if (!prepared) return;
 
-  const handleFinish = () => {
-    reset();
-    onRecovered();
-    onClose();
+    setIsActivating(true);
+    setError('');
+
+    try {
+      // F2.2: fase B. Só agora o código antigo é substituído. A operação é
+      // idempotente, então uma repetição após resposta perdida é segura.
+      await onActivate(prepared);
+      reset();
+      onRecovered();
+      onClose();
+    } catch (err: unknown) {
+      const msg =
+        err && typeof err === 'object' && 'message' in err
+          ? (err as { message: string }).message
+          : 'Não foi possível ativar o novo código. Tente novamente.';
+      setError(msg);
+    } finally {
+      setIsActivating(false);
+    }
   };
 
   const handleBackdropClick = (e: React.MouseEvent) => {
-    if (e.target === e.currentTarget && !recoveredCode && !upgradeRequired) handleClose();
+    if (e.target === e.currentTarget && !upgradeRequired) handleClose();
   };
+
+  if (prepared) {
+    return (
+      <RecoveryCodePreparedModal
+        recoveryCode={prepared.recoveryCode}
+        expiresAtUtc={prepared.recoveryCodeExpiresAtUtc}
+        description="Guarde o novo código abaixo em um lugar seguro. Ele só será ativado depois da sua confirmação."
+        warning="Seu código atual continua válido até você confirmar que guardou o novo. Não recarregue nem feche esta tela antes de concluir."
+        error={error}
+        isActivating={isActivating}
+        onActivate={() => { void handleActivate(); }}
+      />
+    );
+  }
 
   return (
     <div className="modal-overlay" onClick={handleBackdropClick}>
@@ -119,34 +154,6 @@ export function RecoverModal({ isOpen, onClose, onRecovered, onRecover }: Recove
               </Button>
             </div>
           </>
-        ) : recoveredCode ? (
-          <>
-            <div className="modal__body">
-              <p className="modal__description">
-                Conta recuperada. Por segurança, o código usado foi substituído.
-                Guarde o novo código abaixo em um lugar seguro.
-              </p>
-
-              <div className="recovery-code-display" style={{ marginTop: '1rem' }}>
-                <code className="recovery-code-display__code">{recoveredCode.recoveryCode}</code>
-              </div>
-
-              {recoveredCode.recoveryCodeExpiresAtUtc ? (
-                <p className="modal__message" style={{ marginTop: '0.75rem' }}>
-                  Válido até {formatDate(recoveredCode.recoveryCodeExpiresAtUtc)}.
-                </p>
-              ) : null}
-            </div>
-
-            <div className="modal__footer">
-              <Button type="button" variant="ghost" onClick={handleCopyNewCode}>
-                {copied ? 'Copiado ✓' : 'Copiar novo código'}
-              </Button>
-              <Button type="button" onClick={handleFinish}>
-                Entendi, continuar
-              </Button>
-            </div>
-          </>
         ) : (
           <>
             <div className="modal__body">
@@ -166,7 +173,7 @@ export function RecoverModal({ isOpen, onClose, onRecovered, onRecover }: Recove
                   }}
                   placeholder="Ex: MH-2BTUB"
                   onKeyDown={(e) => {
-                    if (e.key === 'Enter') handleSubmit();
+                    if (e.key === 'Enter') void handlePrepare();
                   }}
                   autoFocus
                 />
@@ -179,8 +186,8 @@ export function RecoverModal({ isOpen, onClose, onRecovered, onRecover }: Recove
               <Button type="button" variant="ghost" onClick={handleClose} disabled={isLoading}>
                 Cancelar
               </Button>
-              <Button type="button" onClick={handleSubmit} disabled={isLoading || !code.trim()}>
-                {isLoading ? 'Recuperando...' : 'Recuperar'}
+              <Button type="button" onClick={() => { void handlePrepare(); }} disabled={isLoading || !code.trim()}>
+                {isLoading ? 'Preparando...' : 'Recuperar'}
               </Button>
             </div>
           </>
@@ -188,14 +195,4 @@ export function RecoverModal({ isOpen, onClose, onRecovered, onRecover }: Recove
       </div>
     </div>
   );
-}
-
-function formatDate(isoDate: string) {
-  const date = new Date(isoDate);
-  if (Number.isNaN(date.getTime())) return '';
-  return date.toLocaleDateString('pt-BR', {
-    day: '2-digit',
-    month: '2-digit',
-    year: 'numeric',
-  });
 }

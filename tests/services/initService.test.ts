@@ -2,7 +2,10 @@ import '../helpers/registerTsHooks.ts';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  activateRecoveryCode,
   initUser,
+  prepareRecovery,
+  prepareRenewal,
   recoverUser,
   renewRecoveryCode,
   resumeUser,
@@ -191,6 +194,113 @@ test('renewRecoveryCode transforma 426 em erro de atualização', async () => {
       () => renewRecoveryCode('user-1', 'MH-CURRENT'),
       (error: unknown) => isClientUpgradeRequired(error),
     );
+  } finally {
+    globalThis.fetch = original;
+  }
+});
+test('prepareRecovery chama /recover/prepare e mantém o código apenas na resposta', async () => {
+  const stub = stubFetch({
+    userId: 'user-1',
+    operationId: '11111111-1111-1111-1111-111111111111',
+    activationCapability: 'capability-1',
+    recoveryCode: 'MH-NEWCODE',
+    recoveryCodeGeneratedAtUtc: '2026-12-14T12:00:00Z',
+    recoveryCodeExpiresAtUtc: '2027-03-14T12:00:00Z',
+    operationExpiresAtUtc: '2026-12-14T12:10:00Z',
+  });
+
+  try {
+    const response = await prepareRecovery('MH-OLD1');
+
+    assert.equal(stub.calls[0].url, '/api/users/recover/prepare');
+    assert.deepEqual(readJsonBody(stub.calls[0].init), { recoveryCode: 'MH-OLD1' });
+    assert.equal(response.recoveryCode, 'MH-NEWCODE');
+    assert.equal(response.operationId, '11111111-1111-1111-1111-111111111111');
+    assert.equal(response.activationCapability, 'capability-1');
+  } finally {
+    stub.restore();
+  }
+});
+
+test('prepareRenewal envia userId no header e as duas provas no corpo', async () => {
+  const stub = stubFetch({
+    userId: 'user-1',
+    operationId: '22222222-2222-2222-2222-222222222222',
+    activationCapability: 'capability-2',
+    recoveryCode: 'MH-NEWCODE',
+    recoveryCodeGeneratedAtUtc: '2026-12-14T12:00:00Z',
+    recoveryCodeExpiresAtUtc: '2027-03-14T12:00:00Z',
+    operationExpiresAtUtc: '2026-12-14T12:10:00Z',
+  });
+
+  try {
+    const response = await prepareRenewal('user-1', 'MH-CURRENT');
+
+    assert.equal(stub.calls[0].url, '/api/users/recovery-code/renew/prepare');
+    const headers = new Headers(stub.calls[0].init.headers);
+    assert.equal(headers.get('X-User-Id'), 'user-1');
+    assert.deepEqual(readJsonBody(stub.calls[0].init), {
+      userId: 'user-1',
+      currentRecoveryCode: 'MH-CURRENT',
+    });
+    assert.equal(response.recoveryCode, 'MH-NEWCODE');
+  } finally {
+    stub.restore();
+  }
+});
+
+test('activateRecoveryCode envia a capability e não recebe novo código', async () => {
+  const stub = stubFetch({
+    userId: 'user-1',
+    operationId: '33333333-3333-3333-3333-333333333333',
+    recoveryCodeGeneratedAtUtc: '2026-12-14T12:00:00Z',
+    recoveryCodeExpiresAtUtc: '2027-03-14T12:00:00Z',
+    activatedAtUtc: '2026-12-14T12:01:00Z',
+    alreadyActivated: false,
+  });
+
+  try {
+    const response = await activateRecoveryCode(
+      'user-1',
+      '33333333-3333-3333-3333-333333333333',
+      'capability-3',
+    );
+
+    assert.equal(stub.calls[0].url, '/api/users/recovery-code/activate');
+    const headers = new Headers(stub.calls[0].init.headers);
+    assert.equal(headers.get('X-User-Id'), 'user-1');
+    assert.deepEqual(readJsonBody(stub.calls[0].init), {
+      userId: 'user-1',
+      operationId: '33333333-3333-3333-3333-333333333333',
+      activationCapability: 'capability-3',
+    });
+    assert.equal(response.alreadyActivated, false);
+    assert.equal('recoveryCode' in response, false);
+  } finally {
+    stub.restore();
+  }
+});
+
+test('prepareRenewal transforma 426 em erro de atualização sem ativar nada', async () => {
+  const original = globalThis.fetch;
+  const calls: string[] = [];
+  globalThis.fetch = (async (input: RequestInfo | URL) => {
+    calls.push(String(input));
+    return new Response(
+      JSON.stringify({
+        error: 'Atualize o aplicativo para renovar o código.',
+        code: 'client_upgrade_required',
+      }),
+      { status: 426, headers: { 'Content-Type': 'application/json' } },
+    );
+  }) as typeof fetch;
+
+  try {
+    await assert.rejects(
+      () => prepareRenewal('user-1', 'MH-CURRENT'),
+      (error: unknown) => isClientUpgradeRequired(error),
+    );
+    assert.deepEqual(calls, ['/api/users/recovery-code/renew/prepare']);
   } finally {
     globalThis.fetch = original;
   }

@@ -1,15 +1,10 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Button } from '../../components/Button';
+import { RecoveryCodePreparedModal } from '../auth/RecoveryCodePreparedModal';
+import type { PreparedRecoverySession } from '../auth/AuthProvider';
 import { CLIENT_UPGRADE_REQUIRED_MESSAGE } from '../../lib/clientVersion';
 import { isClientUpgradeRequired } from '../../lib/clientCompatibility';
 import { reloadForUpdate } from '../../lib/reloadForUpdate';
-
-type RenewResponse = {
-  userId: string;
-  recoveryCode: string;
-  recoveryCodeGeneratedAtUtc?: string | null;
-  recoveryCodeExpiresAtUtc?: string | null;
-};
 
 type ProfileModalProps = {
   isOpen: boolean;
@@ -22,13 +17,8 @@ type ProfileModalProps = {
   recoveryCodeGeneratedAtUtc: string | null;
   recoveryCodeExpiresAtUtc: string | null;
   onRecoverAccount: () => void;
-  onRenewRecoveryCode: (currentRecoveryCode: string) => Promise<RenewResponse>;
-  onRenewedCodeDisplayed: () => void;
-  issuedCode: {
-    recoveryCode: string;
-    expiresAtUtc: string | null;
-  } | null;
-  onIssuedCodeClose: () => void;
+  onPrepareRenewal: (currentRecoveryCode: string) => Promise<PreparedRecoverySession>;
+  onActivatePrepared: (prepared: PreparedRecoverySession) => Promise<void>;
 };
 
 type ValidationErrors = {
@@ -47,15 +37,15 @@ export function ProfileModal({
   recoveryCodeGeneratedAtUtc,
   recoveryCodeExpiresAtUtc,
   onRecoverAccount,
-  onRenewRecoveryCode,
-  onRenewedCodeDisplayed,
-  issuedCode,
-  onIssuedCodeClose,
+  onPrepareRenewal,
+  onActivatePrepared,
 }: ProfileModalProps) {
   const [name, setName] = useState('');
   const [birthDate, setBirthDate] = useState('');
   const [errors, setErrors] = useState<ValidationErrors>({});
   const [isRenewing, setIsRenewing] = useState(false);
+  const [isActivating, setIsActivating] = useState(false);
+  const [prepared, setPrepared] = useState<PreparedRecoverySession | null>(null);
   const [renewalCodeInput, setRenewalCodeInput] = useState('');
   const [renewalUpgradeRequired, setRenewalUpgradeRequired] = useState(false);
 
@@ -65,6 +55,8 @@ export function ProfileModal({
       setBirthDate(profile?.birthDate ?? '');
       setErrors({});
       setIsRenewing(false);
+      setIsActivating(false);
+      setPrepared(null);
       setRenewalCodeInput('');
       setRenewalUpgradeRequired(false);
     }
@@ -108,9 +100,10 @@ export function ProfileModal({
     setErrors((prev) => ({ ...prev, renewal: undefined }));
 
     try {
-      await onRenewRecoveryCode(currentCode);
+      // F2.2: fase A. O código atual continua válido até a confirmação.
+      const preparedSession = await onPrepareRenewal(currentCode);
+      setPrepared(preparedSession);
       setRenewalCodeInput('');
-      onRenewedCodeDisplayed();
     } catch (error: unknown) {
       const message =
         error && typeof error === 'object' && 'message' in error
@@ -131,7 +124,29 @@ export function ProfileModal({
     } finally {
       setIsRenewing(false);
     }
-  }, [onRenewRecoveryCode, onRenewedCodeDisplayed, recoveryCode, renewalCodeInput]);
+  }, [onPrepareRenewal, recoveryCode, renewalCodeInput]);
+
+  const handleActivatePrepared = useCallback(async () => {
+    if (!prepared) return;
+
+    setIsActivating(true);
+    setErrors((prev) => ({ ...prev, renewal: undefined }));
+
+    try {
+      // F2.2: fase B. O código antigo só é substituído após a confirmação.
+      await onActivatePrepared(prepared);
+      setPrepared(null);
+      onClose();
+    } catch (error: unknown) {
+      const message =
+        error && typeof error === 'object' && 'message' in error
+          ? (error as { message: string }).message
+          : 'Não foi possível ativar o novo código. Tente novamente.';
+      setErrors((prev) => ({ ...prev, renewal: message }));
+    } finally {
+      setIsActivating(false);
+    }
+  }, [onActivatePrepared, onClose, prepared]);
 
   if (!isOpen) return null;
 
@@ -281,38 +296,16 @@ export function ProfileModal({
         </div>
       </div>
 
-      {issuedCode ? (
-        <div className="modal-overlay" style={{ zIndex: 110 }}>
-          <div
-            className="modal modal--sm"
-            role="dialog"
-            aria-modal="true"
-            aria-label="Novo código de recuperação"
-          >
-            <div className="modal__header">
-              <h2 className="modal__title">Novo código gerado</h2>
-            </div>
-            <div className="modal__body">
-              <p className="modal__description">
-                O código anterior foi substituído. Guarde o novo código antes de continuar.
-                Ele não será exibido novamente.
-              </p>
-              <div className="recovery-code-display" style={{ marginTop: '1rem' }}>
-                <code className="recovery-code-display__code">{issuedCode.recoveryCode}</code>
-              </div>
-              {issuedCode.expiresAtUtc ? (
-                <p className="modal__message" style={{ marginTop: '0.75rem' }}>
-                  Válido até {formatDate(issuedCode.expiresAtUtc)}.
-                </p>
-              ) : null}
-            </div>
-            <div className="modal__footer">
-              <Button type="button" onClick={onIssuedCodeClose}>
-                Guardei, continuar
-              </Button>
-            </div>
-          </div>
-        </div>
+      {prepared ? (
+        <RecoveryCodePreparedModal
+          recoveryCode={prepared.recoveryCode}
+          expiresAtUtc={prepared.recoveryCodeExpiresAtUtc}
+          description="Copie e guarde o novo código em um lugar seguro. Ele só será ativado depois da sua confirmação; até lá, o código atual continua válido."
+          warning="Não recarregue nem feche esta tela antes de concluir."
+          error={errors.renewal}
+          isActivating={isActivating}
+          onActivate={() => { void handleActivatePrepared(); }}
+        />
       ) : null}
     </div>
   );

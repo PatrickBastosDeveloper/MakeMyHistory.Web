@@ -1,11 +1,15 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
 import {
+  activateRecoveryCode,
   initUser,
-  recoverUser,
+  prepareRecovery,
+  prepareRenewal,
   resumeUser,
-  renewRecoveryCode as renewRecoveryCodeRequest,
 } from '../../services/initService';
-import type { RecoverResponse } from '../../services/initService';
+import type {
+  ActivateRecoveryCodeResponse,
+  PreparedRecoveryCode,
+} from '../../services/initService';
 import {
   confirmLegacyRecoveryBackup,
   hasConfirmedLegacyRecoveryBackup,
@@ -18,6 +22,8 @@ const USER_ID_STORAGE_KEY = 'userId';
 const HAS_SEEN_RECOVERY_KEY = 'hasSeenRecoveryCode';
 const RECOVERY_CODE_GENERATED_AT_STORAGE_KEY = 'recoveryCodeGeneratedAtUtc';
 const RECOVERY_CODE_EXPIRES_AT_STORAGE_KEY = 'recoveryCodeExpiresAtUtc';
+
+export type PreparedRecoverySession = PreparedRecoveryCode;
 
 type AuthContextValue = {
   userId: string;
@@ -32,8 +38,11 @@ type AuthContextValue = {
   dismissRecoveryBanner: () => void;
   confirmLegacyRecoveryCodeBackup: () => void;
   clearRecoveryCode: () => void;
-  recoverAccount: (code: string) => Promise<RecoverResponse>;
-  renewRecoveryCode: (currentRecoveryCode: string) => Promise<RecoverResponse>;
+  prepareRecoverAccount: (code: string) => Promise<PreparedRecoverySession>;
+  prepareRenewRecoveryCode: (currentRecoveryCode: string) => Promise<PreparedRecoverySession>;
+  activatePreparedRecoveryCode: (
+    prepared: PreparedRecoverySession,
+  ) => Promise<ActivateRecoveryCodeResponse>;
 };
 
 const AuthContext = createContext<AuthContextValue | undefined>(undefined);
@@ -181,50 +190,42 @@ export function AuthProvider({ children }: AuthProviderProps) {
     setRecoveryCode(null);
   }, []);
 
-  const applyIssuedRecoveryCode = useCallback((
-    newUserId: string,
-    newRecoveryCode: string,
-    generatedAtUtc: string | null | undefined,
-    expiresAtUtc: string | null | undefined,
-  ) => {
-    persistUserId(window.localStorage, newUserId);
-    // F2: nunca persistir o código emitido. Ele existe só em memória e é
-    // limpo após a confirmação de guarda ou ao sair do fluxo.
-    storeRecoveryLifecycle(generatedAtUtc, expiresAtUtc);
-    setUserId(newUserId);
-    setRecoveryCode(newRecoveryCode);
-    setLegacyRecoveryCode(null);
-    setRecoveryCodeGeneratedAtUtc(generatedAtUtc ?? null);
-    setRecoveryCodeExpiresAtUtc(expiresAtUtc ?? null);
+  const prepareRecoverAccount = useCallback(async (code: string) => {
+    // F2.2: nada é alterado ainda. O código novo fica só na sessão de
+    // preparação enquanto o usuário confirma a guarda; a credencial antiga
+    // segue válida.
+    return prepareRecovery(code);
   }, []);
 
-  const recoverAccount = useCallback(async (code: string) => {
-    const response = await recoverUser(code);
-    applyIssuedRecoveryCode(
-      response.userId,
-      response.recoveryCode,
-      response.recoveryCodeGeneratedAtUtc,
-      response.recoveryCodeExpiresAtUtc,
-    );
-    // F2: o código anterior foi consumido. O RecoverModal exibe o novo código
-    // antes de concluir, sem sobrepor o onboarding de primeiro uso.
-    return response;
-  }, [applyIssuedRecoveryCode]);
-
-  const renewRecoveryCode = useCallback(async (currentRecoveryCode: string) => {
+  const prepareRenewRecoveryCode = useCallback(async (currentRecoveryCode: string) => {
     if (!userId) {
       throw new Error('Conta não identificada.');
     }
 
-    const response = await renewRecoveryCodeRequest(userId, currentRecoveryCode);
-    applyIssuedRecoveryCode(
-      response.userId,
-      response.recoveryCode,
-      response.recoveryCodeGeneratedAtUtc,
-      response.recoveryCodeExpiresAtUtc,
+    return prepareRenewal(userId, currentRecoveryCode);
+  }, [userId]);
+
+  const activatePreparedRecoveryCode = useCallback(async (
+    prepared: PreparedRecoverySession,
+  ) => {
+    const activated = await activateRecoveryCode(
+      prepared.userId,
+      prepared.operationId,
+      prepared.activationCapability,
     );
-    return response;
-  }, [applyIssuedRecoveryCode, userId]);
+
+    persistUserId(window.localStorage, activated.userId);
+    storeRecoveryLifecycle(
+      activated.recoveryCodeGeneratedAtUtc,
+      activated.recoveryCodeExpiresAtUtc,
+    );
+    setUserId(activated.userId);
+    setRecoveryCode(null);
+    setLegacyRecoveryCode(null);
+    setRecoveryCodeGeneratedAtUtc(activated.recoveryCodeGeneratedAtUtc);
+    setRecoveryCodeExpiresAtUtc(activated.recoveryCodeExpiresAtUtc);
+    return activated;
+  }, []);
 
   const value = useMemo(
     () => ({
@@ -238,8 +239,9 @@ export function AuthProvider({ children }: AuthProviderProps) {
       dismissRecoveryBanner,
       confirmLegacyRecoveryCodeBackup,
       clearRecoveryCode,
-      recoverAccount,
-      renewRecoveryCode,
+      prepareRecoverAccount,
+      prepareRenewRecoveryCode,
+      activatePreparedRecoveryCode,
     }),
     [
       isReady,
@@ -252,8 +254,9 @@ export function AuthProvider({ children }: AuthProviderProps) {
       dismissRecoveryBanner,
       confirmLegacyRecoveryCodeBackup,
       clearRecoveryCode,
-      recoverAccount,
-      renewRecoveryCode,
+      prepareRecoverAccount,
+      prepareRenewRecoveryCode,
+      activatePreparedRecoveryCode,
     ],
   );
 
